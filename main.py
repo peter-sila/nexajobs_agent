@@ -1,13 +1,34 @@
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+import os
 import re
+import secrets
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
 
 app = FastAPI(
     title="NexaJob Agent API",
     description="Python service for analyzing job listings",
     version="2.0.0"
 )
+
+bearer_scheme = HTTPBearer(auto_error=False)
+API_ACCESS_TOKEN = os.environ["API_ACCESS_TOKEN"]
+
+
+def require_access_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+):
+    if (
+        credentials is None
+        or credentials.scheme.lower() != "bearer"
+        or not secrets.compare_digest(credentials.credentials, API_ACCESS_TOKEN)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing access token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 class Job(BaseModel):
@@ -140,7 +161,7 @@ def calculate_job_type_score(job_type):
     return 0
 
 
-@app.post("/analyze-job")
+@app.post("/analyze-job", dependencies=[Depends(require_access_token)])
 def analyze_job(job: Job):
 
     role_score = calculate_role_score(job.position)
